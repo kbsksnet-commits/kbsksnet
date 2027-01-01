@@ -1,0 +1,80 @@
+namespace settle
+
+// 카드 결제 정산 계산기
+// 사용법: blood run -- <결제금액(원)> <수수료율(bp, 250 = 2.50%)>
+
+pub const MAX_AMOUNT: u64 = 1000000000000
+pub const MAX_RATE_BP: u64 = 5000
+
+@derive(Copy, Eq, Show)
+pub struct Settlement {
+    pub fee: u64
+    pub vat: u64
+    pub payout: u64
+}
+
+@derive(Copy)
+pub enum InputError {
+    AmountTooLarge
+    RateTooHigh
+}
+
+/// 수수료와 부가세(수수료의 10%)를 뺀 정산금액. 원 미만은 버림.
+pub fn settle(amount: u64, rate_bp: u64) -> Settlement fails { InputError } {
+    if amount > MAX_AMOUNT { fail .AmountTooLarge }
+    if rate_bp > MAX_RATE_BP { fail .RateTooHigh }
+    let fee = amount * rate_bp / 10000
+    let vat = fee / 10
+    Settlement { fee, vat, payout: amount - fee - vat }
+}
+
+/// 세 자리마다 쉼표를 넣는다.
+pub fn won(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() != 2 {
+        std.sys.Stdio.eprintln("사용법: settle <결제금액(원)> <수수료율(bp, 250 = 2.50%)>")
+        return 2
+    }
+    let amount = std.num.parse_u64(args[0]) ?? std.u64.MAX
+    let rate_bp = std.num.parse_u64(args[1]) ?? std.u64.MAX
+    let s = settle(amount, rate_bp) catch {
+        InputError.AmountTooLarge => {
+            std.sys.Stdio.eprintln("결제금액은 0원부터 1조원까지 숫자로 넣어주세요")
+            return 2
+        }
+        InputError.RateTooHigh => {
+            std.sys.Stdio.eprintln("수수료율은 0부터 5000bp까지 숫자로 넣어주세요")
+            return 2
+        }
+    }
+    std.sys.Stdio.write_out("결제금액  ${won(amount)}원\n수수료    ${won(s.fee)}원\n부가세    ${won(s.vat)}원\n정산금액  ${won(s.payout)}원\n")?
+    0
+}
+
+test "100만원, 2.5%" {
+    assert settle(1000000, 250)? == Settlement { fee: 25000, vat: 2500, payout: 972500 }
+}
+
+test "쉼표 표기" {
+    assert won(0) == "0"
+    assert won(999) == "999"
+    assert won(1000) == "1,000"
+    assert won(1234567) == "1,234,567"
+}
+
+test "나눈 금액의 합은 항상 결제금액과 같다" (seed: u64, mut random: std.Tape) {
+    let amount = random.pick(MAX_AMOUNT + 1)
+    let rate_bp = random.pick(MAX_RATE_BP + 1)
+    let s = settle(amount, rate_bp)?
+    assert s.fee + s.vat + s.payout == amount
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "settle"
+    version: "0.1.0"
+    entry: "settle.main"
+}
